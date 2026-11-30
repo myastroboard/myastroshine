@@ -3,12 +3,12 @@
 
 # Web framework
 fastapi==0.165.0
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 websockets==17.4
 
 # Configuration
-pydantic==2.14.3
+pydantic==2.14.4
 pydantic-settings==2.16.3
 
 # Image processing
@@ -28,7 +28,7 @@ alembic==1.20.1
 httpx2==2.16.2
 
 # Version comparison (update check against GitHub releases)
-packaging==26.3
+packaging==26.4
 
 # Logging
 structlog==26.1.0
