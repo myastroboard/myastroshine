@@ -16,6 +16,20 @@ original Keep a Changelog headings.
 
 ### Fixes
 
+- None.
+
+### Breaking changes
+
+- None.
+
+## 0.6.3 (2026-12-02)
+
+### Features
+
+- None.
+
+### Fixes
+
 - Astrodex handoff tokens with characters outside the base64url alphabet are rejected again
   (the check relied on a padding error that Python 3.15 no longer raises).
 - Security: dependencies brought to their latest releases, including `markdown-to-jsx` 9.11.0
