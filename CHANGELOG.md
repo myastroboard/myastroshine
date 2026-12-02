@@ -18,6 +18,9 @@ original Keep a Changelog headings.
 
 - Astrodex handoff tokens with characters outside the base64url alphabet are rejected again
   (the check relied on a padding error that Python 3.15 no longer raises).
+- Security: dependencies brought to their latest releases, including `markdown-to-jsx` 9.11.0
+  (raw HTML hardening) and fixes for build-tool advisories (`cross-spawn`, `minimatch`). See
+  [docs/deps/](docs/deps/).
 
 ### Breaking changes
 
