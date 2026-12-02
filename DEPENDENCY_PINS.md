@@ -20,23 +20,27 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **How to recheck**: `npm view typescript-eslint@latest peerDependencies`, then
   `npm run lint && npm run typecheck && npm test && npm run build` in `frontend/`.
 - **Held on**: before 2026-11-19 (date not recorded)
-- **Last check**: 2026-11-30, still valid (8.74.0 peer range unchanged at `<6.1.0`).
+- **Last check**: 2026-12-02, still valid (8.74.0 is still `latest`, peer range unchanged at
+  `<6.1.0`; TypeScript latest is 7.0.2).
 
 ## minimatch (npm, frontend/package.json `overrides`)
 
-- **Held at**: `"overrides": { "minimatch": "^11.0.5" }` (a floor, not a ceiling)
-- **Latest release when checked**: 11.0.9
-- **Reason**: forces every transitive copy to 11.0.5 or later. Added in commit e5a1637
-  (2026-11-07) without a stated reason. Most likely a security floor: GHSA-g3hv-75wg-m249
-  (denial of service, fixed in 11.0.1) and older ReDoS advisories affect earlier versions.
-  `@typescript-eslint/typescript-estree` 8.74.0 still accepts `^11.0.1` (`eslint` 10.16.0 and
-  `@eslint/config-array` 0.23.7 now declare `^11.0.5` themselves).
-- **Reference**: https://github.com/advisories/GHSA-g3hv-75wg-m249
+- **Held at**: `"overrides": { "minimatch": "^11.0.10" }` (a floor, not a ceiling)
+- **Latest release when checked**: 11.0.10
+- **Reason**: security floor that forces every transitive copy to a release free of known
+  advisories. Added in commit e5a1637 (2026-11-07) at `^11.0.5` without a stated reason (most
+  likely GHSA-g3hv-75wg-m249, fixed in 11.0.1). Raised to `^11.0.10` on 2026-12-02 because
+  `npm audit` flagged 11.0.5 (high): GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
+  GHSA-hqmv-qgp3-jx75 affect `<=11.0.7`. The consumers still accept vulnerable releases:
+  `eslint` 10.16.0 and `@eslint/config-array` 0.23.7 declare `^11.0.5`,
+  `@typescript-eslint/typescript-estree` 8.74.0 declares `^11.0.1`.
+- **Reference**: https://github.com/advisories/GHSA-cf2h-pxjq-68xw,
+  https://github.com/advisories/GHSA-g3hv-75wg-m249
 - **Lift when**: every consumer in `npm ls minimatch` (`eslint`, `@eslint/config-array`,
-  `@typescript-eslint/typescript-estree`) declares a range whose minimum is at least 11.0.5,
-  or the maintainer confirms the override was added for a different reason.
+  `@typescript-eslint/typescript-estree`) declares a range whose minimum is at least 11.0.8
+  (the first release without the advisories above).
 - **How to recheck**: `npm ls minimatch`, then `npm view <consumer>@<version> dependencies.minimatch`
-  for each consumer.
-- **Held on**: 2026-11-07
-- **Last check**: 2026-11-30, uncertain: the original reason is not recorded. Today it changes
-  nothing (every copy resolves to 11.0.5), so it is harmless to keep.
+  for each consumer, and `npm audit` without the override.
+- **Held on**: 2026-11-07 (floor raised 2026-12-02)
+- **Last check**: 2026-12-02, still valid: the reason is now documented (security floor), and
+  no consumer requires 11.0.8 or later yet.
