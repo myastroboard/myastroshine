@@ -20,8 +20,8 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **How to recheck**: `npm view typescript-eslint@latest peerDependencies`, then
   `npm run lint && npm run typecheck && npm test && npm run build` in `frontend/`.
 - **Held on**: before 2026-11-19 (date not recorded)
-- **Last check**: 2026-12-02, still valid (8.74.0 is still `latest`, peer range unchanged at
-  `<6.1.0`; TypeScript latest is 7.0.2).
+- **Last check**: 2026-12-07, still valid (8.74.0 is still `latest`, peer range unchanged at
+  `<6.1.0`; TypeScript latest is 7.0.2, 6.0.3 is still the newest 6.0.x).
 
 ## minimatch (npm, frontend/package.json `overrides`)
 
@@ -42,5 +42,6 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **How to recheck**: `npm ls minimatch`, then `npm view <consumer>@<version> dependencies.minimatch`
   for each consumer, and `npm audit` without the override.
 - **Held on**: 2026-11-07 (floor raised 2026-12-02)
-- **Last check**: 2026-12-02, still valid: the reason is now documented (security floor), and
-  no consumer requires 11.0.8 or later yet.
+- **Last check**: 2026-12-07, still valid: `eslint` 10.16.0 and `@eslint/config-array` 0.23.7
+  still declare `^11.0.5`, `@typescript-eslint/typescript-estree` 8.74.0 still declares
+  `^11.0.1`. minimatch latest is 11.0.10, every copy resolves to it.
