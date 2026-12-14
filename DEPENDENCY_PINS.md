@@ -45,26 +45,3 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **Last check**: 2026-12-14, still valid: `eslint` 10.17.0 and `@eslint/config-array` 0.23.7
   still declare `^11.0.5`, `@typescript-eslint/typescript-estree` 8.75.0 still declares
   `^11.0.1`. minimatch latest is 11.0.13, every copy resolves to it.
-
-## jsdom (npm, frontend/package.json)
-
-- **Held at**: `~31.0.1` (not yet in `scripts/deps_fresh_ignore.txt`, see below)
-- **Latest release when held**: 31.3.0
-- **Reason**: with jsdom 31.1.0 and later, `npm test` (vitest 5.1.2) passes all 836 tests but
-  exits 1 on unhandled errors. From 31.1.0: `NotFoundError: No active pointer with the given
-  id (7) is found.`, raised by `releasePointerCapture` during
-  `src/test/ImagePreview.test.tsx` ("releases the pointer capture it took when the drag ends");
-  jsdom now rejects releasing a pointer that is not active. From 31.3.0, also:
-  `TypeError: Vitest cannot read the bytes of a jsdom Blob`, raised by
-  `URL.createObjectURL` in `src/hooks/useLogs.ts` during `src/test/SettingsView.test.tsx`
-  (vitest reports it as a vitest bug).
-- **Reference**: CI run on PR #108 (`frontend` job), reproduced locally with 31.1.0, 31.2.0
-  and 31.3.0; 31.0.1 is clean.
-- **Lift when**: a vitest release reads jsdom Blobs again (the Blob error is gone with the
-  latest jsdom), and the pointer-capture case is handled (either the component only releases
-  a pointer it holds, `hasPointerCapture`, or the test drives an active pointer). Both need a
-  change outside the dependency task's scope, for an interactive session.
-- **How to recheck**: `npm install -D jsdom@latest && npm test` in `frontend/`, then check the
-  "Errors" line of the vitest summary and the exit code.
-- **Held on**: 2026-12-14
-- **Last check**: 2026-12-14, still valid.

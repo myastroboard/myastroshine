@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { SettingsView } from '@/components/SettingsView';
 import { ApiError, apiClient } from '@/services/api';
@@ -570,6 +570,14 @@ describe('SettingsView', () => {
     it('filters, refreshes, exports and clears the log after a confirmation', async () => {
       mocked.clearLogs.mockResolvedValue(undefined);
       mocked.exportLogs.mockResolvedValue(new Blob(['zip']));
+      // Vitest's URL.createObjectURL cannot read a jsdom Blob; the download
+      // itself is covered by useLogs.test.ts.
+      const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:logs');
+      const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+      onTestFinished(() => {
+        createUrl.mockRestore();
+        revokeUrl.mockRestore();
+      });
       renderView();
       await screen.findByLabelText('Maximum upload size');
       fireEvent.click(screen.getByRole('button', { name: 'Logs' }));

@@ -328,13 +328,18 @@ describe('ImagePreview', () => {
     mockContainerRect();
     const { container } = render(<ImagePreview originalUrl="/a" processedUrl="/b" />);
     const stage = container.querySelector('.cursor-ew-resize') as HTMLElement;
+    // jsdom implements pointer capture and rejects an id that is not an active
+    // pointer; a synthetic event never activates pointer 7, so stub the capture.
+    const capture = vi.spyOn(stage, 'setPointerCapture').mockImplementation(() => undefined);
     const hasCapture = vi.spyOn(stage, 'hasPointerCapture').mockReturnValue(true);
     const release = vi.spyOn(stage, 'releasePointerCapture').mockImplementation(() => undefined);
 
     fireEvent.pointerDown(stage, { clientX: 50, clientY: 50, pointerId: 7 });
     fireEvent.pointerUp(stage, { pointerId: 7 });
 
+    expect(capture).toHaveBeenCalledWith(7);
     expect(release).toHaveBeenCalledWith(7);
+    capture.mockRestore();
     hasCapture.mockRestore();
     release.mockRestore();
   });
