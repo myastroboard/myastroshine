@@ -2,8 +2,8 @@
 # Pins are kept at the latest release; scripts/check_deps_fresh.py enforces this.
 
 # Web framework
-fastapi==0.165.2
-uvicorn[standard]==0.55.0
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
 python-multipart==0.0.34
 websockets==17.4
 
@@ -25,7 +25,7 @@ SQLAlchemy==2.1.10
 alembic==1.20.1
 
 # HTTP client (AstroDex webhooks, GitHub release checks)
-httpx2==2.18.0
+httpx2==2.18.1
 
 # Version comparison (update check against GitHub releases)
 packaging==26.4
