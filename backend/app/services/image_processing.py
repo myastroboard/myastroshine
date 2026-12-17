@@ -69,12 +69,26 @@ def _unchanged(value: float, default: float) -> bool:
 
 def _to_u8(image: np.ndarray) -> np.ndarray:
     """BGR float32 ``[0, 1]`` -> BGR uint8, for a stage that is uint8-native."""
-    return np.clip(np.rint(image * 255.0), 0, 255).astype(np.uint8)
+    scaled = np.multiply(image, 255.0)
+    np.rint(scaled, out=scaled)
+    return np.clip(scaled, 0, 255, out=scaled).astype(np.uint8)
 
 
 def _to_f32(image: np.ndarray) -> np.ndarray:
     """BGR uint8 -> BGR float32 ``[0, 1]``."""
-    return image.astype(np.float32) / 255.0
+    out = image.astype(np.float32)
+    out /= 255.0
+    return out
+
+
+def _clip01(fresh: np.ndarray) -> np.ndarray:
+    """Clip to ``[0, 1]`` in place and return the array.
+
+    Only for an array the caller has just computed and owns - never a stage's
+    input. The stages work on 24 MP frames, where a new array for the clip
+    costs more than the clip itself.
+    """
+    return np.clip(fresh, 0.0, 1.0, out=fresh)
 
 
 def _dtype_flexible[M: Callable[..., np.ndarray]](method: M) -> M:
@@ -159,7 +173,7 @@ class ImageProcessingService:
         r_tint, g_tint, b_tint = tint_to_rgb_gain(tint)
         # image is BGR, so order the gains B, G, R.
         gains = np.array([b_gain * b_tint, g_gain * g_tint, r_gain * r_tint], dtype=np.float32)
-        return np.clip(image * gains, 0.0, 1.0)
+        return _clip01(np.multiply(image, gains))
 
     @_dtype_flexible
     def apply_vignette_correction(self, image: np.ndarray, amount: int) -> np.ndarray:
@@ -193,7 +207,7 @@ class ImageProcessingService:
             if scale < 1.0
             else gain_small
         )
-        return np.clip(image * gain[:, :, np.newaxis], 0.0, 1.0)
+        return _clip01(np.multiply(image, gain[:, :, np.newaxis]))
 
     @_dtype_flexible
     def apply_gradient_reduction(self, image: np.ndarray, amount: int) -> np.ndarray:
@@ -227,7 +241,7 @@ class ImageProcessingService:
         background_small = cv2.GaussianBlur(small, (0, 0), sigmaX=sigma).astype(np.float32)
         correction_small = (background_small - background_small.mean()) * strength
         correction = cv2.resize(correction_small, (width, height), interpolation=cv2.INTER_LINEAR)
-        return np.clip(image - correction, 0.0, 1.0)
+        return _clip01(np.subtract(image, correction))
 
     @_dtype_flexible
     def apply_dehaze(self, image: np.ndarray, amount: int) -> np.ndarray:
@@ -280,8 +294,10 @@ class ImageProcessingService:
             else transmission_small
         )[:, :, np.newaxis]
 
-        recovered = (img - atmospheric_light) / transmission + atmospheric_light
-        return np.clip(recovered, 0.0, 1.0)
+        recovered = np.subtract(img, atmospheric_light)
+        recovered /= transmission
+        recovered += atmospheric_light
+        return _clip01(recovered)
 
     @_dtype_flexible
     def apply_contrast(self, image: np.ndarray, contrast: float) -> np.ndarray:
@@ -289,16 +305,18 @@ class ImageProcessingService:
         if _unchanged(contrast, 1.0):
             return image
         mean = float(image.mean())
-        stretched = (image - mean) * contrast + mean
+        stretched = np.subtract(image, mean)
+        stretched *= contrast
+        stretched += mean
         gamma = 1.0 / max(1.0 + (contrast - 1.0) * 0.1, 0.5)
-        return np.power(np.clip(stretched, 0.0, 1.0), gamma)
+        return np.power(_clip01(stretched), gamma, out=stretched)
 
     @_dtype_flexible
     def apply_exposure(self, image: np.ndarray, exposure: float) -> np.ndarray:
         """Offset overall luminance (-1.0..1.0), scaled to +/- 50 levels of 255."""
         if _unchanged(exposure, 0.0):
             return image
-        return np.clip(image + exposure * (50.0 / 255.0), 0.0, 1.0)
+        return _clip01(np.add(image, exposure * (50.0 / 255.0)))
 
     @_dtype_flexible
     def apply_highlights_shadows(
@@ -308,10 +326,17 @@ class ImageProcessingService:
         if _unchanged(highlights, 0.0) and _unchanged(shadows, 0.0):
             return image
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        highlight_mask = np.square(gray)[:, :, np.newaxis]
-        shadow_mask = np.square(1.0 - gray)[:, :, np.newaxis]
-        img = image + highlight_mask * highlights * 0.3 + shadow_mask * shadows * 0.3
-        return np.clip(img, 0.0, 1.0)
+        # image + (mask * highlights * 0.3) + (mask * shadows * 0.3), in place.
+        highlight = np.square(gray)
+        highlight *= highlights
+        highlight *= 0.3
+        shadow = np.subtract(1.0, gray, out=gray)
+        np.square(shadow, out=shadow)
+        shadow *= shadows
+        shadow *= 0.3
+        img = np.add(image, highlight[:, :, np.newaxis])
+        img += shadow[:, :, np.newaxis]
+        return _clip01(img)
 
     @_dtype_flexible
     def apply_whites_blacks(self, image: np.ndarray, whites: float, blacks: float) -> np.ndarray:
@@ -328,10 +353,18 @@ class ImageProcessingService:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         # np.square(np.square(x)) (x**4 via repeated squaring) is a fast path;
         # np.power(x, 4) is not - measurably so at 24MP.
-        white_mask = np.square(np.square(gray))[:, :, np.newaxis]
-        black_mask = np.square(np.square(1.0 - gray))[:, :, np.newaxis]
-        img = image + white_mask * whites * 0.4 + black_mask * blacks * 0.4
-        return np.clip(img, 0.0, 1.0)
+        white = np.square(gray)
+        np.square(white, out=white)
+        white *= whites
+        white *= 0.4
+        black = np.subtract(1.0, gray, out=gray)
+        np.square(black, out=black)
+        np.square(black, out=black)
+        black *= blacks
+        black *= 0.4
+        img = np.add(image, white[:, :, np.newaxis])
+        img += black[:, :, np.newaxis]
+        return _clip01(img)
 
     @_dtype_flexible
     def apply_tone_curve(self, image: np.ndarray, curve_points: list[CurvePoint]) -> np.ndarray:
@@ -388,7 +421,10 @@ class ImageProcessingService:
         if _unchanged(saturation, 1.0):
             return image
         luma = (image @ _LUMA_BGR)[:, :, np.newaxis]
-        return np.clip(luma + (image - luma) * saturation, 0.0, 1.0)
+        out = np.subtract(image, luma)
+        out *= saturation
+        out += luma
+        return _clip01(out)
 
     @_dtype_flexible
     def apply_vibrance(self, image: np.ndarray, vibrance: float) -> np.ndarray:
@@ -397,12 +433,23 @@ class ImageProcessingService:
             return image
         # Per-channel max/min: numpy's reduction over the interleaved last axis
         # costs several times more on a full-res frame.
+        # In place on the split planes: factor = 1 + (1 - sat) * (vibrance - 1),
+        # sat = (peak - low) / max(peak, 1e-6).
         blue, green, red = cv2.split(image)
-        peak = np.maximum(np.maximum(blue, green), red)
-        sat = (peak - np.minimum(np.minimum(blue, green), red)) / np.maximum(peak, 1e-6)
-        factor = (1.0 + (1.0 - sat) * (vibrance - 1.0))[:, :, np.newaxis]
+        peak = np.maximum(blue, green)
+        np.maximum(peak, red, out=peak)
+        low = np.minimum(blue, green, out=blue)
+        np.minimum(low, red, out=low)
+        sat = np.subtract(peak, low, out=low)
+        sat /= np.maximum(peak, 1e-6, out=peak)
+        factor = np.subtract(1.0, sat, out=sat)
+        factor *= vibrance - 1.0
+        factor += 1.0
         luma = (image @ _LUMA_BGR)[:, :, np.newaxis]
-        return np.clip(luma + (image - luma) * factor, 0.0, 1.0)
+        out = np.subtract(image, luma)
+        out *= factor[:, :, np.newaxis]
+        out += luma
+        return _clip01(out)
 
     @_dtype_flexible
     def apply_green_removal(self, image: np.ndarray, amount: int) -> np.ndarray:
@@ -433,7 +480,7 @@ class ImageProcessingService:
         else:
             strength = abs(clarity) * 0.5
             out = cv2.addWeighted(image, 1.0 - strength, blurred, strength, 0)
-        return np.clip(out, 0.0, 1.0)
+        return _clip01(out)
 
     @_dtype_flexible
     def apply_denoise(self, image: np.ndarray, denoise: int) -> np.ndarray:
@@ -450,7 +497,7 @@ class ImageProcessingService:
         y, cr, cb = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb))
         y = denoise_plane(y, _DENOISE_MAX_SIGMAS * denoise / 100.0, _DENOISE_LAYERS)
         out = cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2BGR)
-        return np.clip(out, 0.0, 1.0)
+        return _clip01(out)
 
     @_dtype_flexible
     def apply_chroma_denoise(self, image: np.ndarray, amount: int) -> np.ndarray:
@@ -469,7 +516,7 @@ class ImageProcessingService:
         cr = denoise_plane(cr, cut, _CHROMA_DENOISE_LAYERS, local=False)
         cb = denoise_plane(cb, cut, _CHROMA_DENOISE_LAYERS, local=False)
         out = cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2BGR)
-        return np.clip(out, 0.0, 1.0)
+        return _clip01(out)
 
     def apply_linear_denoise(self, image: np.ndarray, denoise: int) -> np.ndarray:
         """Starlet denoise of each plane of linear data (mono or RGB, ``float32``).
@@ -558,7 +605,7 @@ class ImageProcessingService:
         reduced = np.maximum(eroded, local_background)
 
         blended = image * (1.0 - weight) + reduced * weight
-        return np.clip(blended, 0.0, 1.0)
+        return _clip01(blended)
 
     @_dtype_flexible
     def apply_sharpness(self, image: np.ndarray, sharpness: float) -> np.ndarray:
@@ -577,7 +624,7 @@ class ImageProcessingService:
         y, cr, cb = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb))
         y = enhance_detail(y, (sharpness - 1.0) * _SHARPEN_GAIN, _SHARPEN_LAYERS)
         out = cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2BGR)
-        return np.clip(out, 0.0, 1.0)
+        return _clip01(out)
 
     @_dtype_flexible
     def apply_look(
