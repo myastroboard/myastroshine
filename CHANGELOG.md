@@ -16,6 +16,20 @@ original Keep a Changelog headings.
 
 ### Fixes
 
+- None.
+
+### Breaking changes
+
+- None.
+
+## 0.6.4 (2026-12-17)
+
+### Features
+
+- None.
+
+### Fixes
+
 - Full-resolution enhance about 25% faster, with an identical result: the processing stages
   work in place instead of allocating a frame per operation (see docs/ALGORITHMS.md
   "Performance notes"). The weekly benchmark's full-res budget is now 15 s, since GitHub's
