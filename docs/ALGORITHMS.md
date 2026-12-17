@@ -1325,6 +1325,15 @@ grayscale conversion + masked blend) but were measured at different times -
 if you see one much cheaper than the other, re-measure both rather than
 trusting either number blindly.
 
+At 24 MP most stages are memory-bound: allocating a new frame-sized array for
+each operator (`np.clip(a * b + c, 0, 1)` builds three) costs about as much as
+the arithmetic. The stages therefore compute into an array they have just
+allocated and update it in place (`out=`, `*=`, `_clip01`), in the same operation
+order, so the result is bit-identical; they never write into their input. The
+starlet denoise also reads each plane's frame-wide noise median once. Together
+this took the benchmark edit (`tests/benchmarks/test_processing_speed.py`) from
+~9.9 s to ~7.4 s on a 4-thread desktop run.
+
 The whole pipeline runs as a background job, off the request path; the
 editor's 512 px preview keeps slider feedback fast while the full-resolution
 render is produced on demand.

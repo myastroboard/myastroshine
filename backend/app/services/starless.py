@@ -15,7 +15,6 @@ import numpy as np
 
 from app.logging_config import get_logger
 from app.services.star_detection import StarDetectionService
-from app.utils.math_utils import to_uint8
 
 logger = get_logger(__name__)
 
@@ -95,10 +94,16 @@ class StarlessService:
         )
         weight = np.clip(weight, 0.0, 1.0)[:, :, np.newaxis] * (removal_amount / 100.0)
 
-        starless = to_uint8(
-            image.astype(np.float32) * (1.0 - weight) + estimate.astype(np.float32) * weight
-        )
-        stars_layer = to_uint8(image.astype(np.int16) - starless.astype(np.int16))
+        # image * (1 - weight) + estimate * weight, in place: on a full-res frame
+        # each operator's temporary costs more than its arithmetic.
+        blend = image.astype(np.float32)
+        blend *= 1.0 - weight
+        fill = estimate.astype(np.float32)
+        fill *= weight
+        blend += fill
+        starless = np.clip(blend, 0, 255, out=blend).astype(np.uint8)
+        # image - starless, floored at 0 (cv2.subtract saturates uint8).
+        stars_layer = cv2.subtract(image, starless)
         logger.info("starless split", stars=len(stars), removal=removal_amount)
         return starless, stars_layer
 
@@ -175,13 +180,17 @@ class StarlessService:
         strength = amount / 100.0
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         passes = 1 + round(strength * _REDUCE_MAX_EXTRA_PASSES)
-        layer = stars_layer.astype(np.float32)
-        eroded = cv2.erode(layer, kernel, iterations=passes) * (1.0 - _REDUCE_DARKEN * strength)
+        layer = stars_layer.astype(np.float32)  # a copy, updated in place below
+        eroded = cv2.erode(layer, kernel, iterations=passes)
+        eroded *= 1.0 - _REDUCE_DARKEN * strength
         weight = _REDUCE_BLEND_FLOOR + (1.0 - _REDUCE_BLEND_FLOOR) * strength
-        reduced = layer * (1.0 - weight) + eroded * weight
+        # layer * (1 - weight) + eroded * weight
+        reduced = np.multiply(layer, 1.0 - weight, out=layer)
+        eroded *= weight
+        reduced += eroded
         if stars_layer.dtype == np.uint8:
-            return to_uint8(reduced)
-        return np.clip(reduced, 0.0, 1.0).astype(np.float32)
+            return np.clip(reduced, 0, 255, out=reduced).astype(np.uint8)
+        return np.clip(reduced, 0.0, 1.0, out=reduced)
 
     def recombine(
         self, starless: np.ndarray, stars_layer: np.ndarray, recombine_amount: int
@@ -200,9 +209,15 @@ class StarlessService:
             return starless
         # uint8 (0-255) or float32 (0-1) - the pipeline recombines in float.
         full = 255.0 if starless.dtype == np.uint8 else 1.0
-        stars = stars_layer.astype(np.float32) * (recombine_amount / 100.0)
-        base = starless.astype(np.float32)
-        blended = full - (full - base) * (full - stars) / full
+        # full - (full - base) * (full - stars) / full, in place on the two copies.
+        stars = stars_layer.astype(np.float32)
+        stars *= recombine_amount / 100.0
+        np.subtract(full, stars, out=stars)
+        blended = starless.astype(np.float32)
+        np.subtract(full, blended, out=blended)
+        blended *= stars
+        blended /= full
+        np.subtract(full, blended, out=blended)
         if starless.dtype == np.uint8:
-            return to_uint8(blended)
-        return np.clip(blended, 0.0, 1.0).astype(np.float32)
+            return np.clip(blended, 0, 255, out=blended).astype(np.uint8)
+        return np.clip(blended, 0.0, 1.0, out=blended)

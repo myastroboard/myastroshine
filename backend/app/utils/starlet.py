@@ -107,26 +107,42 @@ def denoise_plane(
     if threshold <= 0.0:
         return plane
     layers = max(1, min(layers, MAX_LAYERS))
+    # `result` is the transform's own residual array, so it is updated in place.
     details, result = starlet_transform(plane, layers)
-    sigma = float(np.median(np.abs(details[0]))) * _MAD_TO_SIGMA / _NOISE_PER_LAYER[0]
+    # The finest layer's noise is a full-frame median, the costliest read here:
+    # taken once, from layer_noise, rather than once more for `sigma`.
+    noise = layer_noise(details)
+    sigma = noise[0] / _NOISE_PER_LAYER[0]
     if sigma <= 0.0:
         return plane
 
-    scale: np.ndarray | float = 1.0
+    scale: np.ndarray | None = None
     if local:
         # Each coefficient is capped at a few noise sigma first: a star is signal,
         # not noise, and uncapped it raised the threshold all round itself - up to
         # the 4x ceiling - so the denoise ate into the stars it is meant to spare.
-        capped = np.minimum(np.abs(details[0]), _LOCAL_NOISE_CAP * sigma * _NOISE_PER_LAYER[0])
-        energy = np.sqrt(cv2.GaussianBlur(capped * capped, (0, 0), _LOCAL_NOISE_SMOOTH))
+        # In place throughout: each operator's 24 MP temporary costs more than its
+        # arithmetic on a full-res frame.
+        capped = np.abs(details[0])
+        np.minimum(capped, _LOCAL_NOISE_CAP * sigma * _NOISE_PER_LAYER[0], out=capped)
+        np.multiply(capped, capped, out=capped)
+        energy = cv2.GaussianBlur(capped, (0, 0), _LOCAL_NOISE_SMOOTH)
+        np.sqrt(energy, out=energy)
         reference = sigma * _NOISE_PER_LAYER[0] * _ABS_MEAN_TO_SIGMA
-        scale = np.clip(energy / (reference + _TINY), *_LOCAL_NOISE_RANGE)
+        np.divide(energy, reference + _TINY, out=energy)
+        scale = np.clip(energy, *_LOCAL_NOISE_RANGE, out=energy)
 
-    result = result.copy()
     scratch = np.empty_like(result)
-    for detail, level_sigma in zip(details, layer_noise(details), strict=True):
-        cut = threshold * level_sigma * scale
-        keep = _garrote_weight(detail, cut * cut, scratch)
+    cut_sq: np.ndarray | float
+    cut_map: np.ndarray | None = None  # allocated on the first layer, then reused
+    for detail, level_sigma in zip(details, noise, strict=True):
+        if scale is None:
+            cut = threshold * level_sigma
+            cut_sq = cut * cut
+        else:
+            cut_map = np.multiply(scale, threshold * level_sigma, out=cut_map)
+            cut_sq = np.multiply(cut_map, cut_map, out=cut_map)
+        keep = _garrote_weight(detail, cut_sq, scratch)
         keep *= detail
         result += keep
     return result
@@ -149,5 +165,8 @@ def enhance_detail(plane: np.ndarray, amount: float, layers: int) -> np.ndarray:
     for detail, level_sigma in zip(details, layer_noise(details), strict=True):
         cut = 3.0 * level_sigma
         significant = _garrote_weight(detail, cut * cut, scratch)
-        result += amount * detail * significant
+        # (amount * detail) * significant, in place in the details' own buffer.
+        boost = np.multiply(detail, amount, out=detail)
+        boost *= significant
+        result += boost
     return result
