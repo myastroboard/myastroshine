@@ -16,7 +16,9 @@ original Keep a Changelog headings.
 
 ### Fixes
 
-- None.
+- The "What's new" dialog lays release notes out properly: section titles, code blocks and
+  tables are now styled, in both themes and on a phone. The commit list and Docker section
+  stay on GitHub.
 
 ### Breaking changes
 

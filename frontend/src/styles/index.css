@@ -506,6 +506,87 @@ body::after {
     @apply border-accent/60 bg-accent-wash text-ink;
   }
 
+  /* --- Release notes ------------------------------------------------- */
+  /* Rendered markdown (WhatsNewModal). Tailwind's reset strips every default,
+     so each element a GitHub release body uses is styled here: headings,
+     lists, links, inline code, fenced code blocks and tables. Wide code
+     scrolls in its own box, never the dialog. */
+
+  .release-notes {
+    @apply text-sm leading-relaxed text-muted;
+    overflow-wrap: break-word;
+  }
+
+  .release-notes :is(p, ul, ol, pre, table) {
+    @apply mb-3;
+  }
+
+  .release-notes :is(h1, h2) {
+    @apply mb-2 mt-6 border-b border-line pb-1.5 text-base font-semibold text-ink;
+  }
+
+  .release-notes :is(h3, h4) {
+    @apply mb-1.5 mt-4 text-sm font-semibold text-ink;
+  }
+
+  .release-notes > :first-child,
+  .release-notes > div > :first-child {
+    @apply mt-0;
+  }
+
+  .release-notes > :last-child,
+  .release-notes > div > :last-child {
+    @apply mb-0;
+  }
+
+  .release-notes ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+
+  .release-notes ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+
+  .release-notes li::marker {
+    @apply text-faint;
+  }
+
+  .release-notes li > :is(p, ul, ol) {
+    @apply mb-0 mt-1;
+  }
+
+  .release-notes a {
+    @apply text-accent underline underline-offset-2;
+  }
+
+  .release-notes strong {
+    @apply font-semibold text-ink;
+  }
+
+  .release-notes code {
+    @apply rounded-sm bg-raised px-1 py-0.5 font-mono text-xs text-ink;
+  }
+
+  .release-notes pre {
+    @apply overflow-x-auto rounded-lg border border-hairline bg-raised p-3;
+  }
+
+  .release-notes pre code {
+    @apply block w-max bg-transparent p-0 leading-relaxed;
+  }
+
+  .release-notes table {
+    @apply w-full border-collapse text-left;
+  }
+
+  .release-notes :is(th, td) {
+    @apply border border-line px-3 py-1.5 align-top;
+  }
+
+  .release-notes th {
+    @apply bg-raised font-semibold text-ink;
+  }
+
   /* Discreet pin-point starfield behind the landing screen - decoration only,
      tinted through `--color-star` so it reads in both themes. */
   .starfield {
