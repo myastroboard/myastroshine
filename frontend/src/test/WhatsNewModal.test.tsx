@@ -24,6 +24,32 @@ describe('WhatsNewModal', () => {
     expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
   });
 
+  it('renders the code block and table of a release body inside the styled container', () => {
+    const notes = [
+      '## Upgrade',
+      '',
+      '```bash',
+      'docker pull example/app:1.0.0       # Registry',
+      'docker pull example/app:1.0.0  # Docker Hub',
+      '```',
+      '',
+      '| Platform | Architecture |',
+      '|----------|-------------|',
+      '| `linux/amd64` | x86_64 |',
+    ].join('\n');
+    render(
+      <WhatsNewModal releaseName="v2.0.0" releaseNotes={notes} releaseUrl={null} onClose={vi.fn()} />,
+    );
+
+    const heading = screen.getByRole('heading', { name: 'Upgrade', level: 2 });
+    expect(heading.closest('.release-notes')).not.toBeNull();
+    const block = screen.getByText(/docker pull/);
+    expect(block.closest('pre')).not.toBeNull();
+    expect(block.textContent).toContain('# Registry\ndocker pull');
+    expect(screen.getByRole('columnheader', { name: 'Platform' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'x86_64' })).toBeInTheDocument();
+  });
+
   it('closes on the Close button and on Escape', () => {
     const onClose = vi.fn();
     render(
