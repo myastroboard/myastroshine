@@ -2,9 +2,9 @@
 # Pins are kept at the latest release; scripts/check_deps_fresh.py enforces this.
 
 # Web framework
-fastapi==0.168.0
-uvicorn[standard]==0.56.0
-python-multipart==0.0.34
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
 websockets==17.4
 
 # Configuration

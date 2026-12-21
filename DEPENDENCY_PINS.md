@@ -20,13 +20,13 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **How to recheck**: `npm view typescript-eslint@latest peerDependencies`, then
   `npm run lint && npm run typecheck && npm test && npm run build` in `frontend/`.
 - **Held on**: before 2026-11-19 (date not recorded)
-- **Last check**: 2026-12-14, still valid (8.75.0 is now `latest`, peer range unchanged at
-  `<6.1.0`; TypeScript latest is 7.0.2, 6.0.3 is still the newest 6.0.x).
+- **Last check**: 2026-12-21, still valid (8.76.0 is now `latest`, peer range unchanged at
+  `<6.1.0`; TypeScript latest is 7.1.2, 6.0.3 is still the newest 6.0.x).
 
 ## minimatch (npm, frontend/package.json `overrides`)
 
 - **Held at**: `"overrides": { "minimatch": "^11.0.10" }` (a floor, not a ceiling)
-- **Latest release when checked**: 11.0.13
+- **Latest release when checked**: 11.0.20
 - **Reason**: security floor that forces every transitive copy to a release free of known
   advisories. Added in commit e5a1637 (2026-11-07) at `^11.0.5` without a stated reason (most
   likely GHSA-g3hv-75wg-m249, fixed in 11.0.1). Raised to `^11.0.10` on 2026-12-02 because
@@ -42,6 +42,6 @@ freshness check skips them through `scripts/deps_fresh_ignore.txt`.
 - **How to recheck**: `npm ls minimatch`, then `npm view <consumer>@<version> dependencies.minimatch`
   for each consumer, and `npm audit` without the override.
 - **Held on**: 2026-11-07 (floor raised 2026-12-02)
-- **Last check**: 2026-12-14, still valid: `eslint` 10.17.0 and `@eslint/config-array` 0.23.7
-  still declare `^11.0.5`, `@typescript-eslint/typescript-estree` 8.75.0 still declares
-  `^11.0.1`. minimatch latest is 11.0.13, every copy resolves to it.
+- **Last check**: 2026-12-21, still valid: `eslint` 10.17.0 and `@eslint/config-array` 0.23.7
+  still declare `^11.0.5`, `@typescript-eslint/typescript-estree` 8.76.0 still declares
+  `^11.0.1`. minimatch latest is 11.0.20, every copy resolves to it.
