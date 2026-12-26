@@ -20,14 +20,25 @@ jobs:
   update-changelog:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+    # Everything is written with the MyAstroBot token, GITHUB_TOKEN is not used: the pull request
+    # is signed myastrobot[bot], and it starts the CI checks, which one opened with GITHUB_TOKEN
+    # would not.
+    permissions: {}
 
     steps:
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          token: ${{ steps.bot.outputs.token }}
           fetch-depth: 0
 
       - name: Determine version
@@ -68,12 +79,7 @@ jobs:
 
       - name: Create branch and PR to file the changelog
         env:
-          # A PAT (not the default GITHUB_TOKEN) so CI actually runs on this PR -
-          # GitHub doesn't trigger workflows from pushes/PRs made with the
-          # automatic token, to avoid recursive runs. Same pattern as
-          # myastroboard's GH_PAT. See CONTRIBUTING.md "Cutting a release" for
-          # how to create it.
-          GH_TOKEN: ${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
@@ -85,8 +91,10 @@ jobs:
 
           BRANCH="bot/post-release-v${VERSION}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Commits carry the App's identity, like the pull request.
+          bot_id="$(gh api '/users/myastrobot%5Bbot%5D' --jq .id)"
+          git config user.name "myastrobot[bot]"
+          git config user.email "${bot_id}+myastrobot[bot]@users.noreply.github.com"
 
           git checkout -b "$BRANCH"
           python3 scripts/changelog_release.py --finalize "$VERSION"
