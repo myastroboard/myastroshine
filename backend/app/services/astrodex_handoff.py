@@ -177,7 +177,7 @@ class AstroDexHandoffService:
         secret = self._signing_secret(
             str(decode_handoff_claims(link.handoff_token).get("kid") or "")
         )
-        signature = sign_enhanced_upload(payload, image_bytes, secret)
+        signature = sign_enhanced_upload(payload, image_bytes, secret, link.handoff_token)
 
         link.webhook_status = "pending"
         link.webhook_error = None

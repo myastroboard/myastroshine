@@ -9,9 +9,11 @@ integration" and MyAstroBoard's ``docs/MYASTROSHINE.md``).
 - Handoff token: ``b64url(payload_json).b64url(HMAC_SHA256(b64url(payload_json)))``
   - the MAC is over the base64url payload *string*, and the signature segment is
   the raw digest base64url-encoded (not hex). base64url carries no ``=`` padding.
-- Enhanced-upload signature: ``sha256=<hex>`` over
-  ``canonical_json(payload) + "\n" + sha256_hex(image_bytes)`` - the hex form the
-  existing webhook convention uses, extended to cover the multipart image body.
+- Enhanced-upload signature, in the version the handoff token asks for (claim
+  ``sig``). Version 1, ``sha256=<hex>``, covers
+  ``canonical_json(payload) + "\n" + sha256_hex(image_bytes)``. Version 2,
+  ``v2=<hex>``, puts ``"v2\n" + sha256_hex(handoff token) + "\n"`` before it, so a
+  signature is worth nothing with another handoff.
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ import time
 
 from app.exceptions import UnauthorizedError
 from app.types import JsonDict
+
+#: From this value of the ``sig`` claim on, the board understands ``v2=`` signatures.
+_HANDOFF_BOUND_SIGNATURE = 2
 
 
 def canonical_json(payload: JsonDict) -> str:
@@ -60,7 +65,8 @@ def decode_handoff_claims(token: str) -> JsonDict:
 
     Only for the two fields needed to *find* the verification key and target:
     ``kid`` (which webhook token signed it) and ``callback_base``. Never trust
-    anything else from the result before :func:`verify_handoff` has passed.
+    anything else from the result before :func:`verify_handoff` has passed (it has
+    for the token stored on an ``AstroDexLink``).
     """
     payload_segment, _, signature_segment = token.partition(".")
     if not payload_segment or not signature_segment:
@@ -94,15 +100,33 @@ def verify_handoff(token: str, secret: str) -> JsonDict:
 
 
 def enhanced_signing_input(payload: JsonDict, image_bytes: bytes) -> str:
-    """The exact string HMAC'd for the enhanced-image upload back to Astrodex."""
+    """What both signature versions cover: the payload and the image."""
     return canonical_json(payload) + "\n" + hashlib.sha256(image_bytes).hexdigest()
 
 
-def sign_enhanced_upload(payload: JsonDict, image_bytes: bytes, secret: str) -> str:
-    """``sha256=<hex>`` for ``POST /api/astrodex/integration/enhanced``."""
+def _binds_handoff(claims: JsonDict) -> bool:
+    """Whether the board that minted these claims understands ``v2=`` signatures."""
+    version = claims.get("sig")
+    return isinstance(version, int) and version >= _HANDOFF_BOUND_SIGNATURE
+
+
+def sign_enhanced_upload(
+    payload: JsonDict, image_bytes: bytes, secret: str, handoff_token: str
+) -> str:
+    """``X-Webhook-Signature`` for ``POST /api/astrodex/integration/enhanced``.
+
+    ``v2=<hex>`` when ``handoff_token`` announces it, else ``sha256=<hex>``, the
+    only one older boards know. ``handoff_token`` is the string as received: the
+    board hashes the same one. The token alone decides: a refused ``v2=`` return is
+    never signed again as ``sha256=``, which the board refuses after its first ``v2=``.
+    """
+    scheme = "sha256"
+    signing_input = enhanced_signing_input(payload, image_bytes)
+    if _binds_handoff(decode_handoff_claims(handoff_token)):
+        scheme = "v2"
+        handoff_hash = hashlib.sha256(handoff_token.encode("utf-8")).hexdigest()
+        signing_input = f"v2\n{handoff_hash}\n{signing_input}"
     digest = hmac.new(
-        secret.encode("utf-8"),
-        enhanced_signing_input(payload, image_bytes).encode("utf-8"),
-        hashlib.sha256,
+        secret.encode("utf-8"), signing_input.encode("utf-8"), hashlib.sha256
     ).hexdigest()
-    return f"sha256={digest}"
+    return f"{scheme}={digest}"

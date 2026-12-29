@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import time
+from email import message_from_bytes
+from email.policy import HTTP
 
 import httpx2
 import pytest
@@ -76,6 +80,16 @@ def _source_transport(jpeg: bytes) -> httpx2.MockTransport:
     return httpx2.MockTransport(handler)
 
 
+def _form_parts(request: httpx2.Request) -> dict[str, bytes]:
+    """The parts of a ``multipart/form-data`` request, by field name."""
+    head = f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+    message = message_from_bytes(head + request.content, policy=HTTP)
+    return {
+        str(part.get_param("name", header="content-disposition")): part.get_payload(decode=True)
+        for part in message.iter_parts()
+    }
+
+
 async def test_resume_verifies_pulls_and_opens_a_session(
     db_session, webhook_token, sample_jpeg: bytes
 ) -> None:
@@ -144,6 +158,65 @@ async def test_return_enhanced_signs_and_marks_sent(
     assert result.webhook_status == "sent"
     assert str(captured["signature"]).startswith("sha256=")
     assert b"enhanced.jpg" in bytes(captured["body"])  # the multipart image part
+
+
+async def test_return_enhanced_signs_for_the_exact_handoff_it_sends(
+    db_session, webhook_token, sample_jpeg: bytes
+) -> None:
+    """A board that announces ``sig`` 2 gets a ``v2=`` signature over the very token,
+    payload and image of the form it receives."""
+    record, raw = webhook_token
+    service = _service(db_session, _source_transport(sample_jpeg))
+    token = _handoff(raw[:12], record.signing_secret, sig=2)
+    session, _ = await service.resume(token)
+
+    received: dict[str, bytes] = {}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        received["signature"] = request.headers["x-webhook-signature"].encode()
+        received.update(_form_parts(request))
+        return httpx2.Response(201, json={"status": "created", "picture_id": "pic-2"})
+
+    service._transport = httpx2.MockTransport(handler)
+    result = await service.return_enhanced(session.session_id)
+
+    # What the board computes, from the parts of the form alone.
+    signing_input = b"\n".join(
+        [
+            b"v2",
+            hashlib.sha256(received["handoff"]).hexdigest().encode(),
+            received["payload"],
+            hashlib.sha256(received["image"]).hexdigest().encode(),
+        ]
+    )
+    digest = hmac.new(record.signing_secret.encode(), signing_input, hashlib.sha256).hexdigest()
+    assert received["handoff"] == token.encode()
+    assert received["signature"] == f"v2={digest}".encode()
+    assert result.webhook_status == "sent"
+
+
+async def test_return_enhanced_never_falls_back_to_the_former_signature(
+    db_session, webhook_token, sample_jpeg: bytes
+) -> None:
+    """Neither a retry, a refusal, nor sending again after it signs with ``sha256=``."""
+    record, raw = webhook_token
+    service = _service(db_session, _source_transport(sample_jpeg))
+    session, _ = await service.resume(_handoff(raw[:12], record.signing_secret, sig=2))
+
+    signatures: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        signatures.append(request.headers["x-webhook-signature"])
+        return httpx2.Response(503 if len(signatures) == 1 else 401)
+
+    service._transport = httpx2.MockTransport(handler)
+    for _ in range(2):
+        with pytest.raises(UpstreamError, match="401"):
+            await service.return_enhanced(session.session_id)
+
+    # 503 then 401 for the first return, 401 for the second: a refusal is final.
+    assert len(signatures) == 3
+    assert all(signature.startswith("v2=") for signature in signatures)
 
 
 async def test_return_enhanced_marks_failed_on_persistent_error(
