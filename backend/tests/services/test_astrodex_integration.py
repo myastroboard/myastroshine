@@ -21,6 +21,19 @@ from app.services.astrodex_integration import (
 
 _SECRET = "s" * 64
 
+# One fixed return and its two signatures. The expected values were computed with
+# openssl from the formula in docs/API.md, not with this code.
+_PAYLOAD = {
+    "parameters": {"look": {"name": "none"}, "contrast": 1.2},
+    "myastroshine_version": "0.7.0",
+}
+_IMAGE = b"image-bytes"
+# Claims {"kid":"mas_1wZcTkdO","sig":2}, then the same without "sig"
+_TOKEN_V2 = "eyJraWQiOiJtYXNfMXdaY1RrZE8iLCJzaWciOjJ9.c2lnbmF0dXJl"
+_TOKEN_V1 = "eyJraWQiOiJtYXNfMXdaY1RrZE8ifQ.c2lnbmF0dXJl"
+_SIGNATURE_V2 = "v2=5fb13708dd07dab8efa83bd7678148ab7098a1f1f434da83d3771150fb604b7c"
+_SIGNATURE_V1 = "sha256=c680922fad9f20b548242da05564cad23f5042ccfe90d9825d0afec758d5315a"
+
 
 def _claims(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
@@ -117,13 +130,51 @@ def test_b64url_decode_accepts_url_safe_alphabet_without_padding() -> None:
     assert _b64url_decode("YWJjZA") == b"abcd"
 
 
-def test_enhanced_signature_is_hex_and_covers_the_image() -> None:
-    payload = {"parameters": {"contrast": 1.2}, "myastroshine_version": "0.3.0"}
-    header = sign_enhanced_upload(payload, b"image-bytes", _SECRET)
-    assert header.startswith("sha256=")
-    # A different image body changes the signature.
-    other = sign_enhanced_upload(payload, b"other-bytes", _SECRET)
-    assert other != header
+@pytest.mark.parametrize(
+    ("token", "expected"), [(_TOKEN_V2, _SIGNATURE_V2), (_TOKEN_V1, _SIGNATURE_V1)]
+)
+def test_enhanced_signature_matches_the_documented_formula(token: str, expected: str) -> None:
+    """Each version gives the value computed outside this code."""
+    assert sign_enhanced_upload(_PAYLOAD, _IMAGE, _SECRET, token) == expected
+
+
+@pytest.mark.parametrize("token", [_TOKEN_V2, _TOKEN_V1])
+def test_enhanced_signature_covers_the_payload_and_the_image(token: str) -> None:
+    """In both versions, another image or other parameters change the signature."""
+    header = sign_enhanced_upload(_PAYLOAD, _IMAGE, _SECRET, token)
+    assert sign_enhanced_upload(_PAYLOAD, b"other-bytes", _SECRET, token) != header
+    assert sign_enhanced_upload({"parameters": {}}, _IMAGE, _SECRET, token) != header
+
+
+def test_only_the_second_signature_version_covers_the_handoff() -> None:
+    """Two handoffs that differ by their ``jti`` alone share a version 1 signature,
+    never a version 2 one."""
+
+    def sign(**claims: object) -> str:
+        return sign_enhanced_upload(_PAYLOAD, _IMAGE, _SECRET, sign_handoff(claims, _SECRET))
+
+    assert sign(jti="first") == sign(jti="second")
+    assert sign(jti="first", sig=2) != sign(jti="second", sig=2)
+
+
+@pytest.mark.parametrize(
+    ("claims", "scheme"),
+    [
+        ({}, "sha256"),
+        ({"sig": 0}, "sha256"),
+        ({"sig": 1}, "sha256"),
+        ({"sig": None}, "sha256"),
+        ({"sig": "2"}, "sha256"),
+        ({"sig": True}, "sha256"),
+        ({"sig": 2}, "v2"),
+        ({"sig": 3}, "v2"),
+    ],
+)
+def test_the_handoff_picks_the_signature_version(claims: dict[str, object], scheme: str) -> None:
+    """Only an integer ``sig`` of 2 or more asks for version 2."""
+    token = sign_handoff(_claims(**claims), _SECRET)
+    header = sign_enhanced_upload(_PAYLOAD, _IMAGE, _SECRET, token)
+    assert header.partition("=")[0] == scheme
 
 
 def test_enhanced_signing_input_is_stable_across_payload_key_order() -> None:

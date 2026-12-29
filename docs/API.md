@@ -646,7 +646,8 @@ in MyAstroBoard's
 b64url without padding, the signature segment is the raw digest (not hex). The
 payload claims: `kid` (first 12 chars of the webhook token), `callback_base`
 (the board origin, set by the board), `item_id`, `picture_id`, `user_id`, `iat`,
-`exp` (12 h), `jti` (single-use, enforced by the board on return).
+`exp` (12 h), `jti` (single-use, enforced by the board on return), and `sig` (the
+newest return signature version the board understands; absent on older boards).
 
 **`POST /astrodex/handoff/resume`** `{ handoff }` -> verify the signature and
 expiry, check `callback_base` against the `astrodex_callback_urls` allowlist,
@@ -658,12 +659,23 @@ picture and its metadata, open a session. Returns
 image, POST it back as `multipart/form-data` to
 `{callback_base}/api/astrodex/integration/enhanced` with fields `handoff`,
 `payload` (`canonical_json({ parameters, myastroshine_version })`), and `image`.
-Signed with `X-Webhook-Signature: sha256=<hex>` over
-`canonical_json(payload) + "\n" + sha256_hex(image_bytes)`, keyed by the webhook
-token's `signing_secret`. The board files the result as a **new** picture on the
-same object (the original is never replaced). Retries `astrodex_max_retries`
-times with backoff; a `409` means the board already has it. Returns
+The board files the result as a **new** picture on the same object (the original
+is never replaced). Retries `astrodex_max_retries` times with backoff; a `409`
+means the board already has it. Returns
 `200 { session_id, status, astrodex_item_id }`; a delivery failure is `502`.
+
+**Return signature** - the `X-Webhook-Signature` header, an HMAC-SHA256 keyed by
+the webhook token's `signing_secret`. The handoff's `sig` claim picks the version:
+
+| `sig` claim | Header | Signing input |
+|---|---|---|
+| 2 or more | `v2=<hex>` | `"v2\n" + sha256_hex(handoff) + "\n" + canonical_json(payload) + "\n" + sha256_hex(image_bytes)` |
+| absent or lower | `sha256=<hex>` | `canonical_json(payload) + "\n" + sha256_hex(image_bytes)` |
+
+`handoff` is the token string exactly as received, so a `v2` signature is worth
+nothing with another handoff. A refused `v2` return is never signed again as
+`sha256=`: once the board has accepted a `v2` return for a webhook token, it
+refuses the former version for that token.
 
 `callback_base` must match `astrodex_callback_urls` when that allowlist is set
 (empty = every URL refused - the main SSRF guard).
