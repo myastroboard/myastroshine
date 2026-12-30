@@ -12,6 +12,20 @@ original Keep a Changelog headings.
 
 ### Features
 
+- None.
+
+### Fixes
+
+- None.
+
+### Breaking changes
+
+- None.
+
+## 0.6.5 (2026-12-30)
+
+### Features
+
 - "Send back to Astrodex" signs the return for its own handoff (`v2=`) when MyAstroBoard, the
   other side of this contract, announces it (`sig` claim). Older boards still get `sha256=`. See
   docs/API.md "Astrodex integration".
